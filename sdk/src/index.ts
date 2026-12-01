@@ -10,6 +10,7 @@ export * from './pq-crypto';
 export * from './mlkem';
 export * from './hybrid-handshake';
 export * from './datamesh';
+export * from './optical-stream-pipeline';
 // Previously internal. Exported so consumers can supply their own TURN servers
 // and so the chunking / assembly / crypto paths are directly testable.
 export * from './crypto-engine';

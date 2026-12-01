@@ -2120,7 +2120,370 @@ var MeshNode = class {
     }
   }
 };
+
+// src/optical-stream-pipeline.ts
+var InvalidDimensionError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "InvalidDimensionError";
+  }
+};
+var BufferDimensionMismatchError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "BufferDimensionMismatchError";
+  }
+};
+function validateDimensions(data, width, height) {
+  if (width <= 0 || height <= 0 || !Number.isFinite(width) || !Number.isFinite(height)) {
+    throw new InvalidDimensionError(`Width and height must be positive finite numbers: got ${width}x${height}`);
+  }
+  const expectedLength = width * height;
+  if (!data || data.length === 0) {
+    throw new InvalidDimensionError("Input frame buffer is empty or null.");
+  }
+  if (data.length !== expectedLength) {
+    throw new BufferDimensionMismatchError(
+      `Buffer length mismatch: expected ${expectedLength} (${width}x${height}), got ${data.length}`
+    );
+  }
+}
+function alignFrameShift(current, reference, width, height, maxShift = 5) {
+  validateDimensions(current, width, height);
+  validateDimensions(reference, width, height);
+  const boundedMaxShift = Math.max(0, Math.min(Math.floor(maxShift), Math.min(width, height) - 1));
+  if (boundedMaxShift === 0) {
+    return { dx: 0, dy: 0, correlationScore: 1, corrected: new Float32Array(current) };
+  }
+  let bestScore = -Infinity;
+  let bestDx = 0;
+  let bestDy = 0;
+  let refMean = 0;
+  for (let i = 0; i < reference.length; i++) {
+    refMean += reference[i];
+  }
+  refMean /= reference.length;
+  for (let dy = -boundedMaxShift; dy <= boundedMaxShift; dy++) {
+    for (let dx = -boundedMaxShift; dx <= boundedMaxShift; dx++) {
+      let sumCross = 0;
+      let sumCurrSq = 0;
+      let sumRefSq = 0;
+      let count = 0;
+      for (let y = 0; y < height; y++) {
+        const refY = y + dy;
+        if (refY < 0 || refY >= height) continue;
+        for (let x = 0; x < width; x++) {
+          const refX = x + dx;
+          if (refX < 0 || refX >= width) continue;
+          const currVal = current[y * width + x];
+          const refVal = reference[refY * width + refX];
+          sumCross += currVal * refVal;
+          sumCurrSq += currVal * currVal;
+          sumRefSq += refVal * refVal;
+          count++;
+        }
+      }
+      if (count > 0 && sumCurrSq > 1e-12 && sumRefSq > 1e-12) {
+        const score = sumCross / (Math.sqrt(sumCurrSq) * Math.sqrt(sumRefSq));
+        if (score > bestScore) {
+          bestScore = score;
+          bestDx = dx;
+          bestDy = dy;
+        }
+      }
+    }
+  }
+  const motionDx = bestDx === 0 ? 0 : -bestDx;
+  const motionDy = bestDy === 0 ? 0 : -bestDy;
+  const corrected = new Float32Array(current.length);
+  for (let y = 0; y < height; y++) {
+    const srcY = y + motionDy;
+    const clampedY = Math.max(0, Math.min(height - 1, srcY));
+    for (let x = 0; x < width; x++) {
+      const srcX = x + motionDx;
+      const clampedX = Math.max(0, Math.min(width - 1, srcX));
+      corrected[y * width + x] = current[clampedY * width + clampedX];
+    }
+  }
+  return {
+    dx: motionDx,
+    dy: motionDy,
+    correlationScore: Number.isFinite(bestScore) ? bestScore : 1,
+    corrected
+  };
+}
+function segmentRegionsOfInterest(frame, width, height, thresholdStdDev = 2, minArea = 2, maxCount = 50) {
+  validateDimensions(frame, width, height);
+  let mean = 0;
+  for (let i = 0; i < frame.length; i++) mean += frame[i];
+  mean /= frame.length;
+  let variance = 0;
+  for (let i = 0; i < frame.length; i++) {
+    const diff = frame[i] - mean;
+    variance += diff * diff;
+  }
+  variance /= frame.length;
+  const stdDev = Math.sqrt(variance);
+  if (stdDev < 1e-8) {
+    return [];
+  }
+  const threshold = mean + thresholdStdDev * stdDev;
+  const visited = new Uint8Array(frame.length);
+  const rois = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = y * width + x;
+      if (visited[idx] || frame[idx] < threshold) continue;
+      const queue = [idx];
+      visited[idx] = 1;
+      let totalIntensity = 0;
+      let peakIntensity = -Infinity;
+      let weightedX = 0;
+      let weightedY = 0;
+      let pixelCount = 0;
+      while (queue.length > 0) {
+        const curIdx = queue.pop();
+        const cy = Math.floor(curIdx / width);
+        const cx = curIdx % width;
+        const val = frame[curIdx];
+        totalIntensity += val;
+        if (val > peakIntensity) peakIntensity = val;
+        weightedX += cx * val;
+        weightedY += cy * val;
+        pixelCount++;
+        const neighbors = [
+          [cx + 1, cy],
+          [cx - 1, cy],
+          [cx, cy + 1],
+          [cx, cy - 1]
+        ];
+        for (const [nx, ny] of neighbors) {
+          if (nx >= 0 && nx < width && ny >= 0 && ny < height) {
+            const nIdx = ny * width + nx;
+            if (!visited[nIdx] && frame[nIdx] >= threshold) {
+              visited[nIdx] = 1;
+              queue.push(nIdx);
+            }
+          }
+        }
+      }
+      if (pixelCount >= minArea) {
+        const centroidX = totalIntensity > 0 ? weightedX / totalIntensity : x;
+        const centroidY = totalIntensity > 0 ? weightedY / totalIntensity : y;
+        const radius = Math.sqrt(pixelCount / Math.PI);
+        rois.push({
+          id: `roi_${rois.length + 1}`,
+          centroid: [Number(centroidX.toFixed(2)), Number(centroidY.toFixed(2))],
+          area: pixelCount,
+          meanIntensity: Number((totalIntensity / pixelCount).toFixed(4)),
+          peakIntensity: Number(peakIntensity.toFixed(4)),
+          boundingRadius: Number(radius.toFixed(2))
+        });
+        if (rois.length >= maxCount) break;
+      }
+    }
+    if (rois.length >= maxCount) break;
+  }
+  return rois;
+}
+function extractTemporalTraces(frames, rois, width, height, baselineWindow = 5) {
+  const traces = /* @__PURE__ */ new Map();
+  if (!frames || frames.length === 0 || !rois || rois.length === 0) {
+    return traces;
+  }
+  for (const roi of rois) {
+    traces.set(roi.id, []);
+  }
+  const roiPixels = /* @__PURE__ */ new Map();
+  for (const roi of rois) {
+    const [cx, cy] = roi.centroid;
+    const rad = Math.max(1, roi.boundingRadius);
+    const radSq = rad * rad;
+    const pixels = [];
+    const minX = Math.max(0, Math.floor(cx - rad));
+    const maxX = Math.min(width - 1, Math.ceil(cx + rad));
+    const minY = Math.max(0, Math.floor(cy - rad));
+    const maxY = Math.min(height - 1, Math.ceil(cy + rad));
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const dx = x - cx;
+        const dy = y - cy;
+        if (dx * dx + dy * dy <= radSq) {
+          pixels.push(y * width + x);
+        }
+      }
+    }
+    roiPixels.set(roi.id, pixels.length > 0 ? pixels : [Math.floor(cy) * width + Math.floor(cx)]);
+  }
+  const rawTraces = /* @__PURE__ */ new Map();
+  for (const roi of rois) {
+    rawTraces.set(roi.id, []);
+  }
+  for (const frame of frames) {
+    validateDimensions(frame, width, height);
+    for (const roi of rois) {
+      const pixels = roiPixels.get(roi.id);
+      let sum = 0;
+      for (let i = 0; i < pixels.length; i++) {
+        sum += frame[pixels[i]];
+      }
+      rawTraces.get(roi.id).push(sum / pixels.length);
+    }
+  }
+  const windowCount = Math.max(1, Math.min(baselineWindow, frames.length));
+  for (const roi of rois) {
+    const raw = rawTraces.get(roi.id);
+    let baselineSum = 0;
+    for (let i = 0; i < windowCount; i++) {
+      baselineSum += raw[i];
+    }
+    const f0 = Math.max(1e-6, baselineSum / windowCount);
+    const deltaF = raw.map((val) => (val - f0) / f0);
+    traces.set(roi.id, deltaF);
+  }
+  return traces;
+}
+function computeStreamMetrics(signal, windowSize = 30, binCount = 10) {
+  if (!signal || signal.length === 0) {
+    return {
+      rollingMean: 0,
+      rollingVariance: 0,
+      noiseFloor: 0,
+      snr: 0,
+      peakToNoise: 0,
+      histogram: { bins: [0], counts: [0], min: 0, max: 0 }
+    };
+  }
+  const boundedWindow = Math.max(1, Math.min(windowSize, signal.length));
+  const slice = signal.slice(-boundedWindow);
+  let sum = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < slice.length; i++) {
+    const v = slice[i];
+    sum += v;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  const mean = sum / slice.length;
+  let varSum = 0;
+  for (let i = 0; i < slice.length; i++) {
+    const diff = slice[i] - mean;
+    varSum += diff * diff;
+  }
+  const variance = varSum / slice.length;
+  const sorted = [...slice].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const median = sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const deviations = sorted.map((v) => Math.abs(v - median)).sort((a, b) => a - b);
+  const mad = deviations.length % 2 !== 0 ? deviations[mid] : (deviations[mid - 1] + deviations[mid]) / 2;
+  const noiseFloor = Number((1.4826 * mad).toFixed(6));
+  const snr = noiseFloor > 1e-9 ? Number((mean / noiseFloor).toFixed(4)) : 0;
+  const peakToNoise = noiseFloor > 1e-9 ? Number((max / noiseFloor).toFixed(4)) : 0;
+  const bins = [];
+  const counts = [];
+  const actualBins = Math.max(1, binCount);
+  if (Math.abs(max - min) < 1e-9) {
+    bins.push(Number(min.toFixed(4)));
+    counts.push(slice.length);
+  } else {
+    const step = (max - min) / actualBins;
+    for (let b = 0; b < actualBins; b++) {
+      bins.push(Number((min + b * step).toFixed(4)));
+      counts.push(0);
+    }
+    for (let i = 0; i < slice.length; i++) {
+      const val = slice[i];
+      let bIdx = Math.floor((val - min) / step);
+      if (bIdx >= actualBins) bIdx = actualBins - 1;
+      counts[bIdx]++;
+    }
+  }
+  return {
+    rollingMean: Number(mean.toFixed(6)),
+    rollingVariance: Number(variance.toFixed(6)),
+    noiseFloor,
+    snr,
+    peakToNoise,
+    histogram: {
+      bins,
+      counts,
+      min: Number(min.toFixed(4)),
+      max: Number(max.toFixed(4))
+    }
+  };
+}
+var OpticalStreamPipeline = class {
+  config;
+  referenceFrame = null;
+  frameCount = 0;
+  recentTraceSamples = [];
+  constructor(config = {}) {
+    this.config = {
+      maxShift: config.maxShift ?? 5,
+      thresholdStdDev: config.thresholdStdDev ?? 2,
+      minRoiArea: config.minRoiArea ?? 2,
+      maxRoiCount: config.maxRoiCount ?? 50,
+      rollingWindowSize: config.rollingWindowSize ?? 30,
+      histogramBins: config.histogramBins ?? 10
+    };
+  }
+  processFrame(frame, width, height, timestamp = Date.now()) {
+    validateDimensions(frame, width, height);
+    if (!this.referenceFrame) {
+      this.referenceFrame = new Float32Array(frame);
+    }
+    const alignment = alignFrameShift(
+      frame,
+      this.referenceFrame,
+      width,
+      height,
+      this.config.maxShift
+    );
+    const rois = segmentRegionsOfInterest(
+      alignment.corrected,
+      width,
+      height,
+      this.config.thresholdStdDev,
+      this.config.minRoiArea,
+      this.config.maxRoiCount
+    );
+    let frameAvgIntensity = 0;
+    for (let i = 0; i < alignment.corrected.length; i++) {
+      frameAvgIntensity += alignment.corrected[i];
+    }
+    frameAvgIntensity /= alignment.corrected.length;
+    this.recentTraceSamples.push(frameAvgIntensity);
+    if (this.recentTraceSamples.length > this.config.rollingWindowSize * 2) {
+      this.recentTraceSamples = this.recentTraceSamples.slice(-this.config.rollingWindowSize);
+    }
+    const metrics = computeStreamMetrics(
+      this.recentTraceSamples,
+      this.config.rollingWindowSize,
+      this.config.histogramBins
+    );
+    this.frameCount++;
+    return {
+      frameIndex: this.frameCount,
+      timestamp,
+      correctedFrame: alignment.corrected,
+      motion: {
+        dx: alignment.dx,
+        dy: alignment.dy,
+        correlationScore: alignment.correlationScore
+      },
+      rois,
+      metrics
+    };
+  }
+  reset() {
+    this.referenceFrame = null;
+    this.frameCount = 0;
+    this.recentTraceSamples = [];
+  }
+};
 export {
+  BufferDimensionMismatchError,
   CHUNK_SIZE,
   ChunkBitmap,
   CryptoEngine,
@@ -2129,6 +2492,7 @@ export {
   FileAssembler,
   FileChunker,
   HybridHandshake,
+  InvalidDimensionError,
   MAX_BITMAP_CHUNKS,
   MAX_CHUNKS,
   MLKEM768_CIPHERTEXT_BYTES,
@@ -2138,18 +2502,23 @@ export {
   MLKEM768_SHARED_SECRET_BYTES,
   MeshNode,
   MlKem768,
+  OpticalStreamPipeline,
   PQCrypto,
   PeerConnection,
   PeerVaultReceiver,
   PeerVaultSender,
   SignalingClient,
+  alignFrameShift,
   base64UrlToBytes,
   bytesToBase64Url,
+  computeStreamMetrics,
   createFileSystemSink,
   createOpfsSink,
   createWritableSink,
   decodeFloat32,
   encodeFloat32,
+  extractTemporalTraces,
+  segmentRegionsOfInterest,
   textEncoder
 };
 //# sourceMappingURL=index.mjs.map
