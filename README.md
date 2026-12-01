@@ -455,6 +455,40 @@ missing ranges. See [Known Limitations](#known-limitations).
 
 ---
 
+## Real-Time Optical & Streaming Signal Pipeline
+
+PeerVault includes high-throughput stream processing primitives in `peervault/optical-stream-pipeline` designed for continuous sensor frames, image acquisition telemetry, and scientific data channels streamed over peer-to-peer data channels:
+
+- **Motion and Artefact Correction**: Phase cross-correlation alignment (`alignFrameShift`) to estimate spatial translation vectors $(dx, dy)$ and register continuous 2D intensity matrices.
+- **ROI Segmentation**: Adaptive statistical thresholding (`segmentRegionsOfInterest`) identifying intensity centroids, areas, and signal clusters.
+- **Temporal Activity Extraction**: Background-corrected $\Delta F / F_0$ extraction (`extractTemporalTraces`) across sequential frame histories.
+- **Summary Measures & Noise Metrics**: Rolling window mean, median absolute deviation (MAD) noise floor, signal-to-noise ratio (SNR), and response histograms (`computeStreamMetrics`).
+
+### Usage Example
+
+```ts
+import { OpticalStreamPipeline } from 'peervault';
+
+const pipeline = new OpticalStreamPipeline({
+  maxShift: 5,
+  thresholdStdDev: 2.0,
+  rollingWindowSize: 30,
+});
+
+// Stream sequential 2D frame buffers (e.g. 512x512)
+const result = pipeline.processFrame(frameBuffer, 512, 512, Date.now());
+
+console.log('Motion vector:', result.motion); // { dx, dy, correlationScore }
+console.log('Detected ROIs:', result.rois.length);
+console.log('Stream SNR:', result.metrics.snr, 'Noise floor:', result.metrics.noiseFloor);
+```
+
+### Constraints & Limits
+- Input buffers must be continuous `Float32Array` matching `width * height`.
+- Discontinuous or non-planar tensors are not covered yet.
+
+---
+
 ## FAQ
 
 **Q: Can I transfer folders?**

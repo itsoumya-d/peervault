@@ -576,6 +576,93 @@ declare class MeshNode {
     handleMessage(raw: string, transport: MeshTransport): void;
 }
 
+declare class InvalidDimensionError extends Error {
+    constructor(message: string);
+}
+declare class BufferDimensionMismatchError extends Error {
+    constructor(message: string);
+}
+interface RegionOfInterest {
+    id: string;
+    centroid: [number, number];
+    area: number;
+    meanIntensity: number;
+    peakIntensity: number;
+    boundingRadius: number;
+}
+interface MotionVector {
+    dx: number;
+    dy: number;
+    correlationScore: number;
+}
+interface StreamHistogram {
+    bins: number[];
+    counts: number[];
+    min: number;
+    max: number;
+}
+interface StreamSummaryMetrics {
+    rollingMean: number;
+    rollingVariance: number;
+    noiseFloor: number;
+    snr: number;
+    peakToNoise: number;
+    histogram: StreamHistogram;
+}
+interface PipelineConfig {
+    maxShift?: number;
+    thresholdStdDev?: number;
+    minRoiArea?: number;
+    maxRoiCount?: number;
+    rollingWindowSize?: number;
+    histogramBins?: number;
+}
+interface FrameProcessingResult {
+    frameIndex: number;
+    timestamp: number;
+    correctedFrame: Float32Array;
+    motion: MotionVector;
+    rois: RegionOfInterest[];
+    metrics: StreamSummaryMetrics;
+}
+/**
+ * Align spatial drift between a current streaming frame and a reference frame
+ * using zero-mean normalized cross-correlation over bounded pixel offsets.
+ */
+declare function alignFrameShift(current: Float32Array, reference: Float32Array, width: number, height: number, maxShift?: number): {
+    dx: number;
+    dy: number;
+    correlationScore: number;
+    corrected: Float32Array;
+};
+/**
+ * Segment regions of interest (cells / intense signal clusters) via
+ * adaptive local thresholding and centroid calculations.
+ */
+declare function segmentRegionsOfInterest(frame: Float32Array, width: number, height: number, thresholdStdDev?: number, minArea?: number, maxCount?: number): RegionOfInterest[];
+/**
+ * Extracts temporal baseline-subtracted activity traces (Delta F / F0)
+ * for specified ROIs across sequential frames.
+ */
+declare function extractTemporalTraces(frames: Float32Array[], rois: RegionOfInterest[], width: number, height: number, baselineWindow?: number): Map<string, number[]>;
+/**
+ * Calculates rolling stream summary measures: mean, variance,
+ * median absolute deviation (MAD) noise floor, SNR, and histogram.
+ */
+declare function computeStreamMetrics(signal: number[], windowSize?: number, binCount?: number): StreamSummaryMetrics;
+/**
+ * Stateful pipeline instance orchestrating sequential streaming frames.
+ */
+declare class OpticalStreamPipeline {
+    private config;
+    private referenceFrame;
+    private frameCount;
+    private recentTraceSamples;
+    constructor(config?: PipelineConfig);
+    processFrame(frame: Float32Array, width: number, height: number, timestamp?: number): FrameProcessingResult;
+    reset(): void;
+}
+
 interface SignalingEvents {
     open: void;
     message: SignalingMessage;
@@ -635,4 +722,4 @@ declare class PeerConnection extends EventEmitter<PeerEvents> {
     close(): void;
 }
 
-export { CHUNK_SIZE, ChunkBitmap, type CryptoCapabilities, CryptoEngine, type CryptoEngineOptions, DEFAULT_ICE_SERVERS, EventEmitter, FileAssembler, FileChunker, type FileMetadata, HybridHandshake, type HybridHandshakeJSON, type HybridRole, MAX_BITMAP_CHUNKS, MAX_CHUNKS, MLKEM768_CIPHERTEXT_BYTES, MLKEM768_PUBLIC_KEY_BYTES, MLKEM768_SECRET_KEY_BYTES, MLKEM768_SEED_BYTES, MLKEM768_SHARED_SECRET_BYTES, type MeshMemory, type MeshMessage, MeshNode, type MeshState, type MeshTransport, type MeshVector, MlKem768, type MlKem768Decapsulation, type MlKem768Encapsulation, type MlKem768KeyPair, PQCrypto, PeerConnection, type PeerConnectionOptions, PeerVaultReceiver, PeerVaultSender, type ReceivedFile, type ReceiverOptions, type SenderOptions, SignalingClient, type SignalingMessage, type TransferProgress, type WritableFileSink, base64UrlToBytes, bytesToBase64Url, createFileSystemSink, createOpfsSink, createWritableSink, decodeFloat32, encodeFloat32, textEncoder };
+export { BufferDimensionMismatchError, CHUNK_SIZE, ChunkBitmap, type CryptoCapabilities, CryptoEngine, type CryptoEngineOptions, DEFAULT_ICE_SERVERS, EventEmitter, FileAssembler, FileChunker, type FileMetadata, type FrameProcessingResult, HybridHandshake, type HybridHandshakeJSON, type HybridRole, InvalidDimensionError, MAX_BITMAP_CHUNKS, MAX_CHUNKS, MLKEM768_CIPHERTEXT_BYTES, MLKEM768_PUBLIC_KEY_BYTES, MLKEM768_SECRET_KEY_BYTES, MLKEM768_SEED_BYTES, MLKEM768_SHARED_SECRET_BYTES, type MeshMemory, type MeshMessage, MeshNode, type MeshState, type MeshTransport, type MeshVector, MlKem768, type MlKem768Decapsulation, type MlKem768Encapsulation, type MlKem768KeyPair, type MotionVector, OpticalStreamPipeline, PQCrypto, PeerConnection, type PeerConnectionOptions, PeerVaultReceiver, PeerVaultSender, type PipelineConfig, type ReceivedFile, type ReceiverOptions, type RegionOfInterest, type SenderOptions, SignalingClient, type SignalingMessage, type StreamHistogram, type StreamSummaryMetrics, type TransferProgress, type WritableFileSink, alignFrameShift, base64UrlToBytes, bytesToBase64Url, computeStreamMetrics, createFileSystemSink, createOpfsSink, createWritableSink, decodeFloat32, encodeFloat32, extractTemporalTraces, segmentRegionsOfInterest, textEncoder };
