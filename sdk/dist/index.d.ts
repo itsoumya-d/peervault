@@ -663,6 +663,90 @@ declare class OpticalStreamPipeline {
     reset(): void;
 }
 
+type MediaChunkKind = 'video' | 'audio' | 'metadata';
+type OverloadPolicy = 'reject' | 'drop-oldest-non-keyframe';
+interface MediaChunk {
+    sequence: number;
+    kind: MediaChunkKind;
+    keyframe: boolean;
+    ptsMs: number;
+    durationMs: number;
+    payload: Uint8Array;
+}
+interface BoundedPipelineOptions {
+    maxBufferedBytes?: number;
+    highWaterBytes?: number;
+    lowWaterBytes?: number;
+    maxChunkBytes?: number;
+    overloadPolicy?: OverloadPolicy;
+    sinkTimeoutMs?: number;
+    onBackpressureChange?: (paused: boolean, bufferedBytes: number) => void;
+}
+interface SubmitOutcome {
+    sequence: number;
+    delivered: boolean;
+    waitMs: number;
+    droppedReason?: 'backpressure-eviction';
+}
+interface PipelineStats {
+    bufferedBytes: number;
+    peakBufferedBytes: number;
+    queuedCount: number;
+    delivered: number;
+    droppedBackpressure: number;
+    rejectedBackpressure: number;
+    timedOut: number;
+    failed: number;
+    p95WaitMs: number;
+}
+declare class MediaChunkValidationError extends Error {
+    constructor(message: string);
+}
+declare class PipelineBackpressureError extends Error {
+    constructor(message: string);
+}
+declare class SinkDeliveryError extends Error {
+    constructor(message: string);
+}
+declare function validateMediaChunk(chunk: MediaChunk, maxChunkBytes?: number): void;
+declare function measureP95LatencyMs(samples: readonly number[]): number;
+declare function drainUnboundedBaseline(chunks: readonly MediaChunk[], sink: (chunk: MediaChunk) => Promise<void> | void): Promise<{
+    delivered: number;
+    peakBufferedBytes: number;
+    p95WaitMs: number;
+}>;
+declare class BoundedMediaChunkPipeline {
+    private readonly maxBufferedBytes;
+    private readonly highWaterBytes;
+    private readonly lowWaterBytes;
+    private readonly maxChunkBytes;
+    private readonly overloadPolicy;
+    private readonly sinkTimeoutMs;
+    private readonly onBackpressureChange?;
+    private readonly sink;
+    private readonly queue;
+    private readonly waitSamplesMs;
+    private paused;
+    private pumping;
+    private bufferedBytes;
+    private peakBufferedBytes;
+    private lastAcceptedSequence;
+    private delivered;
+    private droppedBackpressure;
+    private rejectedBackpressure;
+    private timedOut;
+    private failed;
+    constructor(options: BoundedPipelineOptions, sink: (chunk: MediaChunk) => Promise<void> | void);
+    isPaused(): boolean;
+    stats(): PipelineStats;
+    submit(chunk: MediaChunk): Promise<SubmitOutcome>;
+    private evictOldestNonKeyframes;
+    private updateBackpressureState;
+    private pump;
+    private releaseBytes;
+    private deliverWithTimeout;
+}
+
 interface SignalingEvents {
     open: void;
     message: SignalingMessage;
@@ -722,4 +806,4 @@ declare class PeerConnection extends EventEmitter<PeerEvents> {
     close(): void;
 }
 
-export { BufferDimensionMismatchError, CHUNK_SIZE, ChunkBitmap, type CryptoCapabilities, CryptoEngine, type CryptoEngineOptions, DEFAULT_ICE_SERVERS, EventEmitter, FileAssembler, FileChunker, type FileMetadata, type FrameProcessingResult, HybridHandshake, type HybridHandshakeJSON, type HybridRole, InvalidDimensionError, MAX_BITMAP_CHUNKS, MAX_CHUNKS, MLKEM768_CIPHERTEXT_BYTES, MLKEM768_PUBLIC_KEY_BYTES, MLKEM768_SECRET_KEY_BYTES, MLKEM768_SEED_BYTES, MLKEM768_SHARED_SECRET_BYTES, type MeshMemory, type MeshMessage, MeshNode, type MeshState, type MeshTransport, type MeshVector, MlKem768, type MlKem768Decapsulation, type MlKem768Encapsulation, type MlKem768KeyPair, type MotionVector, OpticalStreamPipeline, PQCrypto, PeerConnection, type PeerConnectionOptions, PeerVaultReceiver, PeerVaultSender, type PipelineConfig, type ReceivedFile, type ReceiverOptions, type RegionOfInterest, type SenderOptions, SignalingClient, type SignalingMessage, type StreamHistogram, type StreamSummaryMetrics, type TransferProgress, type WritableFileSink, alignFrameShift, base64UrlToBytes, bytesToBase64Url, computeStreamMetrics, createFileSystemSink, createOpfsSink, createWritableSink, decodeFloat32, encodeFloat32, extractTemporalTraces, segmentRegionsOfInterest, textEncoder };
+export { BoundedMediaChunkPipeline, type BoundedPipelineOptions, BufferDimensionMismatchError, CHUNK_SIZE, ChunkBitmap, type CryptoCapabilities, CryptoEngine, type CryptoEngineOptions, DEFAULT_ICE_SERVERS, EventEmitter, FileAssembler, FileChunker, type FileMetadata, type FrameProcessingResult, HybridHandshake, type HybridHandshakeJSON, type HybridRole, InvalidDimensionError, MAX_BITMAP_CHUNKS, MAX_CHUNKS, MLKEM768_CIPHERTEXT_BYTES, MLKEM768_PUBLIC_KEY_BYTES, MLKEM768_SECRET_KEY_BYTES, MLKEM768_SEED_BYTES, MLKEM768_SHARED_SECRET_BYTES, type MediaChunk, type MediaChunkKind, MediaChunkValidationError, type MeshMemory, type MeshMessage, MeshNode, type MeshState, type MeshTransport, type MeshVector, MlKem768, type MlKem768Decapsulation, type MlKem768Encapsulation, type MlKem768KeyPair, type MotionVector, OpticalStreamPipeline, type OverloadPolicy, PQCrypto, PeerConnection, type PeerConnectionOptions, PeerVaultReceiver, PeerVaultSender, PipelineBackpressureError, type PipelineConfig, type PipelineStats, type ReceivedFile, type ReceiverOptions, type RegionOfInterest, type SenderOptions, SignalingClient, type SignalingMessage, SinkDeliveryError, type StreamHistogram, type StreamSummaryMetrics, type SubmitOutcome, type TransferProgress, type WritableFileSink, alignFrameShift, base64UrlToBytes, bytesToBase64Url, computeStreamMetrics, createFileSystemSink, createOpfsSink, createWritableSink, decodeFloat32, drainUnboundedBaseline, encodeFloat32, extractTemporalTraces, measureP95LatencyMs, segmentRegionsOfInterest, textEncoder, validateMediaChunk };
