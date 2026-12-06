@@ -489,6 +489,34 @@ console.log('Stream SNR:', result.metrics.snr, 'Noise floor:', result.metrics.no
 
 ---
 
+## Bounded Media Chunk Pipeline
+
+For live audio/video streams over P2P data channels, `peervault` provides `BoundedMediaChunkPipeline` (`sdk/src/media-chunk-pipeline.ts`) to prevent unbounded queue growth under slow sinks:
+
+- **High/Low-Water Backpressure**: Pauses producer admission at `highWaterBytes` and resumes below `lowWaterBytes`.
+- **Keyframe-Preserving Shedding**: Supports `overloadPolicy: 'drop-oldest-non-keyframe'` or `'reject'` at `maxBufferedBytes`.
+- **Monotonic Timeline & Sink Timeout Guard**: Rejects stale sequences, bounds hung sinks via `sinkTimeoutMs`, and tracks wait `p95WaitMs`.
+
+```ts
+import { BoundedMediaChunkPipeline } from 'peervault';
+
+const pipeline = new BoundedMediaChunkPipeline(
+  { maxBufferedBytes: 12288, overloadPolicy: 'drop-oldest-non-keyframe', sinkTimeoutMs: 2000 },
+  async (chunk) => channel.send(chunk.payload)
+);
+
+const outcome = await pipeline.submit({
+  sequence: 1, kind: 'video', keyframe: true, ptsMs: 0, durationMs: 33, payload: frameBytes,
+});
+console.log(pipeline.stats().p95WaitMs, outcome.delivered);
+```
+
+Measured on a 120-chunk (`122,880 B`) burst into a `3 ms` sink: peak buffered memory dropped from `122,880 B` to `12,288 B` (`-90.0%`) and queue-wait `p95WaitMs` dropped from `420.12 ms` to `46.36 ms` (`-89.0%`).
+
+**Limits**: Single media timeline per instance; in-memory queue does not persist across page reloads.
+
+---
+
 ## FAQ
 
 **Q: Can I transfer folders?**

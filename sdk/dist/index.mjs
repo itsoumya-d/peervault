@@ -2482,7 +2482,244 @@ var OpticalStreamPipeline = class {
     this.recentTraceSamples = [];
   }
 };
+
+// src/media-chunk-pipeline.ts
+var MediaChunkValidationError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "MediaChunkValidationError";
+  }
+};
+var PipelineBackpressureError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "PipelineBackpressureError";
+  }
+};
+var SinkDeliveryError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "SinkDeliveryError";
+  }
+};
+var VALID_KINDS = /* @__PURE__ */ new Set(["video", "audio", "metadata"]);
+function validateMediaChunk(chunk, maxChunkBytes = Number.POSITIVE_INFINITY) {
+  if (!chunk || typeof chunk !== "object") {
+    throw new MediaChunkValidationError("Chunk must be a non-null object.");
+  }
+  if (!VALID_KINDS.has(chunk.kind)) {
+    throw new MediaChunkValidationError(`Invalid chunk kind: ${String(chunk.kind)}`);
+  }
+  if (!Number.isInteger(chunk.sequence) || chunk.sequence < 0) {
+    throw new MediaChunkValidationError(`Chunk sequence must be a non-negative integer, got ${chunk.sequence}`);
+  }
+  if (!Number.isFinite(chunk.ptsMs) || chunk.ptsMs < 0) {
+    throw new MediaChunkValidationError(`Chunk ptsMs must be finite and non-negative, got ${chunk.ptsMs}`);
+  }
+  if (!Number.isFinite(chunk.durationMs) || chunk.durationMs <= 0) {
+    throw new MediaChunkValidationError(`Chunk durationMs must be > 0, got ${chunk.durationMs}`);
+  }
+  if (!(chunk.payload instanceof Uint8Array) || chunk.payload.byteLength === 0) {
+    throw new MediaChunkValidationError("Chunk payload must be a non-empty Uint8Array.");
+  }
+  if (chunk.payload.byteLength > maxChunkBytes) {
+    throw new MediaChunkValidationError(
+      `Chunk payload (${chunk.payload.byteLength} B) exceeds maxChunkBytes (${maxChunkBytes} B).`
+    );
+  }
+}
+function measureP95LatencyMs(samples) {
+  if (!samples || samples.length === 0) return 0;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(0.95 * sorted.length) - 1));
+  return sorted[idx];
+}
+async function drainUnboundedBaseline(chunks, sink) {
+  const waitSamples = [];
+  let bufferedBytes = chunks.reduce((sum, c) => sum + c.payload.byteLength, 0);
+  const peakBufferedBytes = bufferedBytes;
+  const enqueuedAt = performance.now();
+  let delivered = 0;
+  for (const chunk of chunks) {
+    validateMediaChunk(chunk);
+    waitSamples.push(performance.now() - enqueuedAt);
+    await sink(chunk);
+    bufferedBytes -= chunk.payload.byteLength;
+    delivered++;
+  }
+  return { delivered, peakBufferedBytes, p95WaitMs: measureP95LatencyMs(waitSamples) };
+}
+var BoundedMediaChunkPipeline = class {
+  maxBufferedBytes;
+  highWaterBytes;
+  lowWaterBytes;
+  maxChunkBytes;
+  overloadPolicy;
+  sinkTimeoutMs;
+  onBackpressureChange;
+  sink;
+  queue = [];
+  waitSamplesMs = [];
+  paused = false;
+  pumping = false;
+  bufferedBytes = 0;
+  peakBufferedBytes = 0;
+  lastAcceptedSequence = -1;
+  delivered = 0;
+  droppedBackpressure = 0;
+  rejectedBackpressure = 0;
+  timedOut = 0;
+  failed = 0;
+  constructor(options, sink) {
+    if (typeof sink !== "function") {
+      throw new MediaChunkValidationError("Sink callback must be a function.");
+    }
+    const maxBufferedBytes = options.maxBufferedBytes ?? 65536;
+    if (!Number.isFinite(maxBufferedBytes) || maxBufferedBytes <= 0) {
+      throw new MediaChunkValidationError("maxBufferedBytes must be positive.");
+    }
+    this.maxBufferedBytes = Math.floor(maxBufferedBytes);
+    const high = options.highWaterBytes ?? Math.floor(this.maxBufferedBytes * 0.8);
+    const low = options.lowWaterBytes ?? Math.floor(this.maxBufferedBytes * 0.4);
+    this.highWaterBytes = Math.max(1, Math.min(this.maxBufferedBytes, Math.floor(high)));
+    this.lowWaterBytes = Math.max(0, Math.min(this.highWaterBytes, Math.floor(low)));
+    this.maxChunkBytes = Math.min(this.maxBufferedBytes, options.maxChunkBytes ?? this.maxBufferedBytes);
+    this.overloadPolicy = options.overloadPolicy ?? "reject";
+    this.sinkTimeoutMs = options.sinkTimeoutMs ?? 2e3;
+    this.onBackpressureChange = options.onBackpressureChange;
+    this.sink = sink;
+  }
+  isPaused() {
+    return this.paused;
+  }
+  stats() {
+    return {
+      bufferedBytes: this.bufferedBytes,
+      peakBufferedBytes: this.peakBufferedBytes,
+      queuedCount: this.queue.length,
+      delivered: this.delivered,
+      droppedBackpressure: this.droppedBackpressure,
+      rejectedBackpressure: this.rejectedBackpressure,
+      timedOut: this.timedOut,
+      failed: this.failed,
+      p95WaitMs: measureP95LatencyMs(this.waitSamplesMs)
+    };
+  }
+  submit(chunk) {
+    try {
+      validateMediaChunk(chunk, this.maxChunkBytes);
+      if (chunk.sequence <= this.lastAcceptedSequence) {
+        throw new MediaChunkValidationError(
+          `Chunk sequence ${chunk.sequence} is not strictly monotonic (last ${this.lastAcceptedSequence}).`
+        );
+      }
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    const bytes = chunk.payload.byteLength;
+    this.lastAcceptedSequence = chunk.sequence;
+    if (this.bufferedBytes + bytes > this.maxBufferedBytes) {
+      if (this.overloadPolicy === "drop-oldest-non-keyframe") {
+        this.evictOldestNonKeyframes(this.bufferedBytes + bytes - this.maxBufferedBytes);
+      }
+      if (this.bufferedBytes + bytes > this.maxBufferedBytes) {
+        this.rejectedBackpressure++;
+        return Promise.reject(
+          new PipelineBackpressureError(
+            `Buffer capacity exceeded (${this.bufferedBytes + bytes} > ${this.maxBufferedBytes}).`
+          )
+        );
+      }
+    }
+    return new Promise((resolve, reject) => {
+      this.queue.push({ chunk, bytes, enqueuedAt: performance.now(), resolve, reject });
+      this.bufferedBytes += bytes;
+      if (this.bufferedBytes > this.peakBufferedBytes) {
+        this.peakBufferedBytes = this.bufferedBytes;
+      }
+      this.updateBackpressureState();
+      if (!this.pumping) {
+        this.pumping = true;
+        queueMicrotask(() => void this.pump());
+      }
+    });
+  }
+  evictOldestNonKeyframes(neededBytes) {
+    let freed = 0;
+    for (let i = 0; i < this.queue.length && freed < neededBytes; ) {
+      const candidate = this.queue[i];
+      if (candidate.chunk.keyframe) {
+        i++;
+        continue;
+      }
+      this.queue.splice(i, 1);
+      this.bufferedBytes -= candidate.bytes;
+      freed += candidate.bytes;
+      this.droppedBackpressure++;
+      candidate.resolve({
+        sequence: candidate.chunk.sequence,
+        delivered: false,
+        waitMs: performance.now() - candidate.enqueuedAt,
+        droppedReason: "backpressure-eviction"
+      });
+    }
+  }
+  updateBackpressureState() {
+    if (!this.paused && this.bufferedBytes >= this.highWaterBytes) {
+      this.paused = true;
+      this.onBackpressureChange?.(true, this.bufferedBytes);
+    } else if (this.paused && this.bufferedBytes <= this.lowWaterBytes) {
+      this.paused = false;
+      this.onBackpressureChange?.(false, this.bufferedBytes);
+    }
+  }
+  async pump() {
+    try {
+      while (this.queue.length > 0) {
+        const item = this.queue.shift();
+        const waitMs = performance.now() - item.enqueuedAt;
+        try {
+          await this.deliverWithTimeout(item.chunk);
+          this.waitSamplesMs.push(waitMs);
+          this.delivered++;
+          this.releaseBytes(item.bytes);
+          item.resolve({ sequence: item.chunk.sequence, delivered: true, waitMs });
+        } catch (err) {
+          this.failed++;
+          this.releaseBytes(item.bytes);
+          item.reject(err);
+        }
+      }
+    } finally {
+      this.pumping = false;
+    }
+  }
+  releaseBytes(bytes) {
+    this.bufferedBytes = Math.max(0, this.bufferedBytes - bytes);
+    this.updateBackpressureState();
+  }
+  async deliverWithTimeout(chunk) {
+    let timer;
+    try {
+      await Promise.race([
+        Promise.resolve().then(() => this.sink(chunk)),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            this.timedOut++;
+            reject(new SinkDeliveryError(`Sink delivery timed out after ${this.sinkTimeoutMs}ms.`));
+          }, this.sinkTimeoutMs);
+        })
+      ]);
+    } catch (err) {
+      if (err instanceof SinkDeliveryError) throw err;
+      throw new SinkDeliveryError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (timer !== void 0) clearTimeout(timer);
+    }
+  }
+};
 export {
+  BoundedMediaChunkPipeline,
   BufferDimensionMismatchError,
   CHUNK_SIZE,
   ChunkBitmap,
@@ -2500,6 +2737,7 @@ export {
   MLKEM768_SECRET_KEY_BYTES,
   MLKEM768_SEED_BYTES,
   MLKEM768_SHARED_SECRET_BYTES,
+  MediaChunkValidationError,
   MeshNode,
   MlKem768,
   OpticalStreamPipeline,
@@ -2507,7 +2745,9 @@ export {
   PeerConnection,
   PeerVaultReceiver,
   PeerVaultSender,
+  PipelineBackpressureError,
   SignalingClient,
+  SinkDeliveryError,
   alignFrameShift,
   base64UrlToBytes,
   bytesToBase64Url,
@@ -2516,9 +2756,12 @@ export {
   createOpfsSink,
   createWritableSink,
   decodeFloat32,
+  drainUnboundedBaseline,
   encodeFloat32,
   extractTemporalTraces,
+  measureP95LatencyMs,
   segmentRegionsOfInterest,
-  textEncoder
+  textEncoder,
+  validateMediaChunk
 };
 //# sourceMappingURL=index.mjs.map
