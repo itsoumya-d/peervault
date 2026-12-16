@@ -199,7 +199,7 @@ written.
 
 ### Validation and benchmarks
 
-See [`docs/pqc-validation.md`](docs/pqc-validation.md) for KAT results, interop checks, protocol tests, and microbenchmarks. In short: 100/100 NIST KAT vectors, interop with Node/OpenSSL, 89/89 SDK tests, and a full handshake at p50 0.836 ms / p95 1.082 ms on an Apple Silicon laptop.
+See [`docs/pqc-validation.md`](docs/pqc-validation.md) for KAT results, interop checks, protocol tests, and microbenchmarks. In short: 100/100 NIST KAT vectors, interop with Node/OpenSSL (on a Node build with ML-KEM), 104 SDK tests (103 pass, 1 skipped on Node 22, which lacks ML-KEM), and a full handshake at p50 0.836 ms / p95 1.082 ms on an Apple Silicon laptop.
 
 ### Security scope
 

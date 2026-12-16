@@ -8,7 +8,7 @@ PeerVault transfers files directly browser-to-browser without server storage. Fi
 
 - Pre-release (v2.0.0, no npm publish, no production adopters)
 - License: AGPL-3.0-or-later (see LICENSE)
-- Tests: 67 passing (`cd sdk && npm test`)
+- Tests: 104 SDK tests, 103 passing and 1 skipped on Node 22 (`cd sdk && npm test`)
 
 ## Cryptography — what the code actually implements
 

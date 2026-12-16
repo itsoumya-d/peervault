@@ -683,6 +683,21 @@
             opacity: 0;
             
         }
+
+        /* The GSAP reveal runs only without reduced motion; show content otherwise. */
+        @media (prefers-reduced-motion: reduce) {
+            .hero-title .char,
+            .reveal-up {
+                opacity: 1;
+                transform: none;
+            }
+
+            /* Key-exchange diagram steps are hidden by inline styles. */
+            .q-step {
+                opacity: 1 !important;
+                transform: none !important;
+            }
+        }
     </style>
     <link rel="author" type="text/plain" href="https://itsoumya-d.github.io/peervault/llms.txt">
 </head>

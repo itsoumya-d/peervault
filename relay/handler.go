@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"sync"
 
 	"github.com/gorilla/websocket"
 )
@@ -21,11 +22,24 @@ var upgrader = websocket.Upgrader{
 	},
 }
 
+// wsConn is the subset of *websocket.Conn the relay uses. It lets tests
+// substitute an in-memory connection.
+type wsConn interface {
+	ReadMessage() (messageType int, p []byte, err error)
+	WriteJSON(v interface{}) error
+	Close() error
+}
+
 type Client struct {
-	conn        *websocket.Conn
+	conn        wsConn
 	roomManager *RoomManager
 	roomID      string
 	isSender    bool
+
+	// writeMu serializes writes to conn. Messages to a client are written by
+	// its own goroutine (replies) and by its peer's goroutine (forwarded
+	// signals), and gorilla/websocket allows only one concurrent writer.
+	writeMu sync.Mutex
 }
 
 func serveWs(roomManager *RoomManager, w http.ResponseWriter, r *http.Request) {
@@ -82,9 +96,8 @@ func (c *Client) handleMessage(msg SignalingMessage) {
 		if success {
 			c.roomID = msg.RoomID
 			c.isSender = false
-			room := c.roomManager.GetRoom(msg.RoomID)
-			if room != nil && room.Sender != nil {
-				room.Sender.sendJSON(SignalingMessage{
+			if sender := c.roomManager.Peer(msg.RoomID, false); sender != nil {
+				sender.sendJSON(SignalingMessage{
 					Type: "peer_joined",
 				})
 			}
@@ -97,26 +110,19 @@ func (c *Client) handleMessage(msg SignalingMessage) {
 			})
 		}
 	case "signal":
-		room := c.roomManager.GetRoom(c.roomID)
-		if room != nil {
-			var target *Client
-			if c.isSender {
-				target = room.Receiver
-			} else {
-				target = room.Sender
-			}
-			if target != nil {
-				target.sendJSON(SignalingMessage{
-					Type:    "signal",
-					Payload: msg.Payload,
-				})
-			}
+		if target := c.roomManager.Peer(c.roomID, c.isSender); target != nil {
+			target.sendJSON(SignalingMessage{
+				Type:    "signal",
+				Payload: msg.Payload,
+			})
 		}
 	}
 }
 
 func (c *Client) sendJSON(msg SignalingMessage) {
+	c.writeMu.Lock()
 	err := c.conn.WriteJSON(msg)
+	c.writeMu.Unlock()
 	if err != nil {
 		log.Printf("error writing message: %v", err)
 	}

@@ -185,6 +185,14 @@
       el.querySelector("span:last-child").firstChild.textContent = text;
       el.querySelector(".status-detail").textContent = detail || "";
     };
+    // SDK progress events report bytes within the current file; the bars show
+    // progress across every file in the transfer.
+    function overallRatio(sizes, fileIndex, bytesInFile) {
+      const total = sizes.reduce((sum, size) => sum + size, 0);
+      if (total === 0) return 1;
+      const before = sizes.slice(0, fileIndex).reduce((sum, size) => sum + size, 0);
+      return (before + bytesInFile) / total;
+    }
     const setProgress = (bar, text, ratio) => {
       const value = Math.max(0, Math.min(1, ratio));
       bar.bar.style.inlineSize = `${value * 100}%`;
@@ -267,9 +275,10 @@
         const { PeerVaultSender } = await import("../sdk/dist/index.mjs");
         state.sender = new PeerVaultSender(els.relaySend.value.trim());
         state.sender.addFiles(state.files);
+        const sizes = state.files.map((file) => file.size);
         state.sender.on("progress", (progress) => {
           els.sendProgress.classList.remove("hidden");
-          setProgress({ bar: els.sendBar }, els.sendText, progress.bytesTransferred / Math.max(1, progress.totalBytes));
+          setProgress({ bar: els.sendBar }, els.sendText, overallRatio(sizes, progress.fileIndex, progress.bytesTransferred));
         });
         state.sender.on("complete", () => status(els.sendStatus, "ok", "Transfer complete.", "The peer received every authenticated chunk."));
         state.sender.on("error", (error) => status(els.sendStatus, "bad", "Transfer error.", error.message));
@@ -295,9 +304,10 @@
           sinkFactory,
           connectTimeoutMs: 30000
         });
+        let sizes = [];
         state.receiver.on("progress", (progress) => {
           els.receiveProgress.classList.remove("hidden");
-          setProgress({ bar: els.receiveBar }, els.receiveText, progress.bytesTransferred / Math.max(1, progress.totalBytes));
+          setProgress({ bar: els.receiveBar }, els.receiveText, overallRatio(sizes, progress.fileIndex, progress.bytesTransferred));
         });
         state.receiver.on("file_complete", (file) => {
           const node = document.createElement("div");
@@ -309,6 +319,7 @@
         state.receiver.on("error", (error) => status(els.receiveStatus, "bad", "Receive error.", error.message));
         status(els.receiveStatus, "warn", "Connecting…", "Joining the room and running the hybrid handshake.");
         const metadata = await state.receiver.connect();
+        sizes = metadata.map((file) => file.size);
         status(els.receiveStatus, "", `Connected to ${metadata.length} file(s).`, "Starting the authenticated download.");
         await state.receiver.download();
       } catch (error) {
@@ -319,12 +330,11 @@
     function runDemo() {
       state.demo = true;
       els.create.disabled = true;
-      els.shareLink.textContent = `${location.origin}${location.pathname}#demo-room#demo-key`;
+      els.shareLink.textContent = "Simulated: no room or key is created, so there is no link to share.";
       els.share.classList.remove("hidden");
       els.sendProgress.classList.remove("hidden");
       status(els.sendStatus, "warn", "Simulated transfer running.", "No relay or file bytes are used in this mode.");
       const started = performance.now();
-      const total = 256 * 1024 * 1024;
       const timer = setInterval(() => {
         const ratio = Math.min(1, (performance.now() - started) / 1800);
         setProgress({ bar: els.sendBar }, els.sendText, ratio);
