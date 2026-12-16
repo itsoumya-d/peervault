@@ -683,6 +683,15 @@
             opacity: 0;
             
         }
+
+        /* The GSAP reveal runs only without reduced motion; show content otherwise. */
+        @media (prefers-reduced-motion: reduce) {
+            .hero-title .char,
+            .reveal-up {
+                opacity: 1;
+                transform: none;
+            }
+        }
     </style>
     <link rel="author" type="text/plain" href="https://itsoumya-d.github.io/peervault/llms.txt">
 </head>
