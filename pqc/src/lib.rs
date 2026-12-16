@@ -218,7 +218,7 @@ mod tests {
     #[test]
     fn keygen_encaps_and_decaps_match_nist_kat_vectors() {
         let vectors = parse_vectors();
-        assert!(vectors.len() >= 10, "expected at least 10 KAT vectors");
+        assert_eq!(vectors.len(), 100, "expected all 100 KAT vectors");
         for (index, vector) in vectors.iter().enumerate() {
             let mut pk = [0u8; kem::PK_BYTES];
             let mut sk = [0u8; kem::SK_BYTES];
