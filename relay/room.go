@@ -56,6 +56,22 @@ func (rm *RoomManager) GetRoom(id string) *Room {
 	return rm.Rooms[id]
 }
 
+// Peer returns the other participant of room id: the receiver when fromSender
+// is true, otherwise the sender. Room fields are read under rm.mu because
+// JoinRoom writes them from another client's goroutine.
+func (rm *RoomManager) Peer(id string, fromSender bool) *Client {
+	rm.mu.RLock()
+	defer rm.mu.RUnlock()
+	room, ok := rm.Rooms[id]
+	if !ok {
+		return nil
+	}
+	if fromSender {
+		return room.Receiver
+	}
+	return room.Sender
+}
+
 func (rm *RoomManager) JoinRoom(id string, receiver *Client) bool {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
