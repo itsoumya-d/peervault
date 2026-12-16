@@ -60,7 +60,9 @@ npm run build
 npm test
 ```
 
-Result: **75/75 tests pass** (Node 26.3.0), including mesh convergence, LWW conflict resolution, encrypted control messages, and full-header fuzz rejection.
+Result: **104 tests, 103 pass, 0 fail, 1 skipped** (Node 22.23.5; the skipped
+test is the Node/OpenSSL ML-KEM interop check, which needs a Node build with
+ML-KEM such as the Node 26.3.0 run above), including mesh convergence, LWW conflict resolution, encrypted control messages, and full-header fuzz rejection.
 
 ## Datamesh and chunk throughput
 
