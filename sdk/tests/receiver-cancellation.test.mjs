@@ -1,5 +1,5 @@
-// Copyright (c) 2024-2026 Soumya Debnath. All Rights Reserved.
-// Licensed under the Business Source License 1.1 (BSL 1.1).
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2024-2026 Soumya Debnath
 // Exercise the built receiver with real AES-GCM and in-memory browser transports.
 // No relay, ICE provider, browser, or credentials are used.
 import { test } from 'node:test';

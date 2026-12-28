@@ -44,14 +44,11 @@ A company transferring 10TB/month via cloud storage:
 - ✅ Priority email support (Enterprise: 24hr response)
 - ✅ License covers all versions released during the license period
 
-## What is NOT Allowed Without a Commercial License
+## Without a Commercial License
 
-- ❌ Any production, staging, or live deployment
-- ❌ Integration into revenue-generating services
-- ❌ Internal tools used by employees (>1 person org)
-- ❌ Removing or modifying copyright notices
-- ❌ Sublicensing to third parties (OEM tier required)
-- ❌ Claiming authorship of this software
+AGPL-3.0-or-later applies. It allows production, commercial and internal use free of charge, on its
+own terms, which include keeping copyright notices and offering source where it requires that. See
+[`LICENSING.md`](LICENSING.md) and [`LICENSE`](LICENSE).
 
 ## Contact
 
@@ -62,4 +59,4 @@ A company transferring 10TB/month via cloud storage:
 - 🐙 GitHub: [github.com/itsoumya-d](https://github.com/itsoumya-d)
 
 ---
-© 2024-2026 Soumya Debnath. All Rights Reserved.
+© 2024-2026 Soumya Debnath.

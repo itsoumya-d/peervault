@@ -1,5 +1,5 @@
-// Copyright (c) 2024-2026 Soumya Debnath. All Rights Reserved.
-// Licensed under the Business Source License 1.1 (BSL 1.1).
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2024-2026 Soumya Debnath
 //
 // Regression tests for the file-transfer path: chunking, encryption, assembly and
 // the adversarial cases that previously produced a silently corrupt file or a
