@@ -1,0 +1,538 @@
+{
+  "unit": "computestreammetrics",
+  "source": "sdk/src/optical-stream-pipeline.ts:computeStreamMetrics",
+  "cases": [
+    {
+      "name": "steady_ramp_default",
+      "args": [
+        [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ]
+      ],
+      "expected": {
+        "rollingMean": 5.5,
+        "rollingVariance": 8.25,
+        "noiseFloor": 3.7065,
+        "snr": 1.4839,
+        "peakToNoise": 2.698,
+        "histogram": {
+          "bins": [
+            1,
+            1.9,
+            2.8,
+            3.7,
+            4.6,
+            5.5,
+            6.4,
+            7.3,
+            8.2,
+            9.1
+          ],
+          "counts": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "min": 1,
+          "max": 10
+        }
+      }
+    },
+    {
+      "name": "oscillating_window_six",
+      "args": [
+        [
+          10,
+          14,
+          11,
+          16,
+          12,
+          18,
+          13,
+          19,
+          14,
+          20
+        ],
+        6,
+        4
+      ],
+      "expected": {
+        "rollingMean": 16,
+        "rollingVariance": 9.666667,
+        "noiseFloor": 4.4478,
+        "snr": 3.5973,
+        "peakToNoise": 4.4966,
+        "histogram": {
+          "bins": [
+            12,
+            14,
+            16,
+            18
+          ],
+          "counts": [
+            2,
+            1,
+            0,
+            3
+          ],
+          "min": 12,
+          "max": 20
+        }
+      }
+    },
+    {
+      "name": "spike_outlier_mad_robust",
+      "args": [
+        [
+          2,
+          2.2,
+          1.9,
+          2.1,
+          2.3,
+          2,
+          15,
+          2.1
+        ],
+        8,
+        5
+      ],
+      "expected": {
+        "rollingMean": 3.7,
+        "rollingVariance": 18.255,
+        "noiseFloor": 0.14826,
+        "snr": 24.9562,
+        "peakToNoise": 101.1736,
+        "histogram": {
+          "bins": [
+            1.9,
+            4.52,
+            7.14,
+            9.76,
+            12.38
+          ],
+          "counts": [
+            7,
+            0,
+            0,
+            0,
+            1
+          ],
+          "min": 1.9,
+          "max": 15
+        }
+      }
+    },
+    {
+      "name": "odd_length_small_window",
+      "args": [
+        [
+          3.5,
+          1.2,
+          7.8,
+          4.4,
+          2.9
+        ],
+        3,
+        3
+      ],
+      "expected": {
+        "rollingMean": 5.033333,
+        "rollingVariance": 4.202222,
+        "noiseFloor": 2.2239,
+        "snr": 2.2633,
+        "peakToNoise": 3.5074,
+        "histogram": {
+          "bins": [
+            2.9,
+            4.5333,
+            6.1667
+          ],
+          "counts": [
+            2,
+            0,
+            1
+          ],
+          "min": 2.9,
+          "max": 7.8
+        }
+      }
+    },
+    {
+      "name": "high_precision_decimals",
+      "args": [
+        [
+          0.12345,
+          0.23456,
+          0.34567,
+          0.45678,
+          0.56789
+        ],
+        5,
+        5
+      ],
+      "expected": {
+        "rollingMean": 0.34567,
+        "rollingVariance": 0.024691,
+        "noiseFloor": 0.164732,
+        "snr": 2.0984,
+        "peakToNoise": 3.4474,
+        "histogram": {
+          "bins": [
+            0.1235,
+            0.2123,
+            0.3012,
+            0.3901,
+            0.479
+          ],
+          "counts": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "min": 0.1235,
+          "max": 0.5679
+        }
+      }
+    },
+    {
+      "name": "large_amplitude_wide_bins",
+      "args": [
+        [
+          100,
+          250,
+          180,
+          420,
+          310,
+          500,
+          290,
+          360
+        ],
+        8,
+        6
+      ],
+      "expected": {
+        "rollingMean": 301.25,
+        "rollingVariance": 14385.9375,
+        "noiseFloor": 133.434,
+        "snr": 2.2577,
+        "peakToNoise": 3.7472,
+        "histogram": {
+          "bins": [
+            100,
+            166.6667,
+            233.3333,
+            300,
+            366.6667,
+            433.3333
+          ],
+          "counts": [
+            1,
+            1,
+            2,
+            2,
+            1,
+            1
+          ],
+          "min": 100,
+          "max": 500
+        }
+      }
+    },
+    {
+      "name": "empty_signal",
+      "args": [
+        [],
+        10,
+        5
+      ],
+      "expected": {
+        "rollingMean": 0,
+        "rollingVariance": 0,
+        "noiseFloor": 0,
+        "snr": 0,
+        "peakToNoise": 0,
+        "histogram": {
+          "bins": [
+            0
+          ],
+          "counts": [
+            0
+          ],
+          "min": 0,
+          "max": 0
+        }
+      }
+    },
+    {
+      "name": "zero_constant_signal",
+      "args": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        5,
+        4
+      ],
+      "expected": {
+        "rollingMean": 5,
+        "rollingVariance": 0,
+        "noiseFloor": 0,
+        "snr": 0,
+        "peakToNoise": 0,
+        "histogram": {
+          "bins": [
+            5
+          ],
+          "counts": [
+            5
+          ],
+          "min": 5,
+          "max": 5
+        }
+      }
+    },
+    {
+      "name": "zero_bin_count",
+      "args": [
+        [
+          1,
+          3,
+          5,
+          7
+        ],
+        4,
+        0
+      ],
+      "expected": {
+        "rollingMean": 4,
+        "rollingVariance": 5,
+        "noiseFloor": 2.9652,
+        "snr": 1.349,
+        "peakToNoise": 2.3607,
+        "histogram": {
+          "bins": [
+            1
+          ],
+          "counts": [
+            4
+          ],
+          "min": 1,
+          "max": 7
+        }
+      }
+    },
+    {
+      "name": "limit_window_exceeds_length",
+      "args": [
+        [
+          2,
+          4,
+          6,
+          8
+        ],
+        1000,
+        2
+      ],
+      "expected": {
+        "rollingMean": 5,
+        "rollingVariance": 5,
+        "noiseFloor": 2.9652,
+        "snr": 1.6862,
+        "peakToNoise": 2.698,
+        "histogram": {
+          "bins": [
+            2,
+            5
+          ],
+          "counts": [
+            2,
+            2
+          ],
+          "min": 2,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "limit_window_one",
+      "args": [
+        [
+          10,
+          20,
+          30,
+          40
+        ],
+        1,
+        5
+      ],
+      "expected": {
+        "rollingMean": 40,
+        "rollingVariance": 0,
+        "noiseFloor": 0,
+        "snr": 0,
+        "peakToNoise": 0,
+        "histogram": {
+          "bins": [
+            40
+          ],
+          "counts": [
+            1
+          ],
+          "min": 40,
+          "max": 40
+        }
+      }
+    },
+    {
+      "name": "negative_signal_values",
+      "args": [
+        [
+          -10,
+          -4,
+          -7,
+          -2,
+          -9,
+          -1
+        ],
+        6,
+        3
+      ],
+      "expected": {
+        "rollingMean": -5.5,
+        "rollingVariance": 11.583333,
+        "noiseFloor": 5.1891,
+        "snr": -1.0599,
+        "peakToNoise": -0.1927,
+        "histogram": {
+          "bins": [
+            -10,
+            -7,
+            -4
+          ],
+          "counts": [
+            2,
+            1,
+            3
+          ],
+          "min": -10,
+          "max": -1
+        }
+      }
+    },
+    {
+      "name": "negative_window_and_bins",
+      "args": [
+        [
+          1,
+          5,
+          2,
+          8,
+          3
+        ],
+        -5,
+        -2
+      ],
+      "expected": {
+        "rollingMean": 3,
+        "rollingVariance": 0,
+        "noiseFloor": 0,
+        "snr": 0,
+        "peakToNoise": 0,
+        "histogram": {
+          "bins": [
+            3
+          ],
+          "counts": [
+            1
+          ],
+          "min": 3,
+          "max": 3
+        }
+      }
+    },
+    {
+      "name": "duplicate_skewed_mad_zero",
+      "args": [
+        [
+          4,
+          4,
+          4,
+          4,
+          4,
+          20
+        ],
+        6,
+        4
+      ],
+      "expected": {
+        "rollingMean": 6.666667,
+        "rollingVariance": 35.555556,
+        "noiseFloor": 0,
+        "snr": 0,
+        "peakToNoise": 0,
+        "histogram": {
+          "bins": [
+            4,
+            8,
+            12,
+            16
+          ],
+          "counts": [
+            5,
+            0,
+            0,
+            1
+          ],
+          "min": 4,
+          "max": 20
+        }
+      }
+    },
+    {
+      "name": "invalid_null_signal",
+      "args": [
+        null,
+        10,
+        4
+      ],
+      "expected": {
+        "rollingMean": 0,
+        "rollingVariance": 0,
+        "noiseFloor": 0,
+        "snr": 0,
+        "peakToNoise": 0,
+        "histogram": {
+          "bins": [
+            0
+          ],
+          "counts": [
+            0
+          ],
+          "min": 0,
+          "max": 0
+        }
+      }
+    }
+  ]
+}

@@ -563,3 +563,13 @@ Contributions are accepted under AGPL-3.0-or-later. Full terms: [LICENSING.md](L
 [soumyadebnath1619@gmail.com](mailto:soumyadebnath1619@gmail.com) · [github.com/itsoumya-d](https://github.com/itsoumya-d)
 
 © 2024-2026 Soumya Debnath. All Rights Reserved.
+
+## Native core (Go)
+
+`go/computestreammetrics` is the Go version of `computeStreamMetrics` in `sdk/src/optical-stream-pipeline.ts`. It computes rolling mean, variance, MAD noise floor, SNR, peak-to-noise ratio, and histogram bins over a trailing numeric window.
+
+Why native: It runs without a Node runtime using only the Go standard library, with typed `int64` counts and zero external dependencies.
+
+Run its tests: `cd go && go test -race ./...`
+
+Parity: the Go code and the original give the same answer on all 15 cases of `fixtures/computestreammetrics.json`, which `scripts/native_fixtures.mjs` writes by running the original.
